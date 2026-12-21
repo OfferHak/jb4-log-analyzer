@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>מנתח לוגים JB4</title>
+<meta name="claude:search" content="כלי לטלפון לניתוח קובצי לוג CSV של JB4. טוענים לוגים, הם נשמרים בספרייה במכשיר, ורואים ריצות גז מלא, בוסט מול יעד, התאמות הצתה אמיתיות (חלקי 2), הילוכים, IAT וגרפים עם סמן. JB4 log analyzer, datalog viewer, boost and ignition timing review.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JB4 לוגים">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+/* Layout idea: phone-first instrument panel. Fixed bottom tab bar, one scrolling column of
+   flat panels; numbers in tabular monospace, Hebrew labels in the system face (no web fonts,
+   so the app starts with no network). */
+:root{
+  --bg:#eef1f3; --panel:#ffffff; --ink:#16202a; --muted:#5d6b78; --line:#d5dbe0;
+  --accent:#0b5f6b; --accent-ink:#ffffff; --shade:rgba(11,95,107,.09);
+  --good:#0a7a2a; --warn:#a85d00; --crit:#c22f30; --info:#4a5a69;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17;
+  --font-body:-apple-system,BlinkMacSystemFont,"SF Hebrew","Segoe UI","Arial Hebrew",Arial,sans-serif;
+  --font-num:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171a; --panel:#1d2226; --ink:#e9edf0; --muted:#96a3ae; --line:#333b42;
+    --accent:#5cc4d1; --accent-ink:#0c1a1d; --shade:rgba(92,196,209,.13);
+    --good:#3fc35c; --warn:#e3a13a; --crit:#f07172; --info:#9fb0be;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14171a; --panel:#1d2226; --ink:#e9edf0; --muted:#96a3ae; --line:#333b42;
+  --accent:#5cc4d1; --accent-ink:#0c1a1d; --shade:rgba(92,196,209,.13);
+  --good:#3fc35c; --warn:#e3a13a; --crit:#f07172; --info:#9fb0be;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 var(--font-body);-webkit-text-size-adjust:100%;
+  display:flex;flex-direction:column;overflow:hidden}
+header{padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:baseline;gap:10px;
+  border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0;font-weight:700;white-space:nowrap}
+header .cur{font-size:13px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right;flex:1}
+main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px 24px}
+.view{display:none;flex-direction:column;gap:14px;max-width:760px;margin:0 auto}
+.view.on{display:flex}
+nav{display:flex;background:var(--panel);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;border:0;color:var(--muted);font:inherit;font-size:13px;padding:12px 2px 10px;
+  border-top:3px solid transparent;cursor:pointer}
+nav button[aria-selected="true"]{color:var(--accent);border-top-color:var(--accent);font-weight:700}
+button:focus-visible,input:focus-visible,select:focus-visible,label.btn:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.panel h2{font-size:15px;margin:0 0 8px;text-wrap:balance}
+.panel p{margin:0 0 8px}
+.panel p:last-child{margin-bottom:0}
+.small{font-size:13px;color:var(--muted)}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--accent);color:var(--accent-ink);
+  border:0;border-radius:8px;padding:11px 16px;font:inherit;font-weight:700;cursor:pointer}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line);font-weight:600;padding:7px 12px;font-size:14px}
+.btn.danger{color:var(--crit)}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tile b{display:block;font:700 20px/1.2 var(--font-num);font-variant-numeric:tabular-nums;direction:ltr;text-align:right}
+.tile span{font-size:12px;color:var(--muted)}
+.finding{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.finding:first-of-type{border-top:0;padding-top:2px}
+.finding .body{min-width:0;flex:1}
+.finding h3{font-size:14px;margin:0 0 2px}
+.finding p{font-size:14px;margin:0;color:var(--muted)}
+.chip{flex:none;align-self:flex-start;font-size:12px;font-weight:700;border-radius:99px;padding:2px 9px 2px 8px;border:1px solid currentColor;white-space:nowrap}
+.chip::before{content:attr(data-i);margin-inline-end:4px}
+.chip.good{color:var(--good)} .chip.warn{color:var(--warn)} .chip.crit{color:var(--crit)} .chip.info{color:var(--info)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:12px}
+td.num,th.num{text-align:left}
+td .bar{display:inline-block;height:8px;border-radius:0 4px 4px 0;background:var(--s1);vertical-align:middle;margin-inline-start:6px}
+.lib-item{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.lib-item:first-child{border-top:0}
+.lib-item .open{flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;text-align:right;cursor:pointer;padding:0}
+.lib-item .name{display:block;font-weight:600;overflow-wrap:anywhere;direction:ltr;text-align:right}
+.lib-item.cur .name{color:var(--accent)}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.chips button{flex:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.chips button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 10px 6px}
+.chart h3{font-size:13px;margin:0 0 2px}
+.legend{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12px;color:var(--muted);min-height:18px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-inline-end:4px;vertical-align:middle}
+.legend .num{color:var(--ink)}
+canvas{display:block;width:100%;height:130px;touch-action:pan-y;direction:ltr}
+#readout{position:sticky;top:-14px;z-index:2;background:var(--bg);padding:6px 0;font-size:13px;display:flex;gap:4px 14px;flex-wrap:wrap}
+#readout span{color:var(--muted)}
+.field{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.field:first-of-type{border-top:0}
+.field label{flex:1;min-width:0}
+.field label small{display:block;color:var(--muted);font-size:12px}
+.field input,.field select{font:inherit;font-family:var(--font-num);width:96px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.field select{font-family:var(--font-body);width:150px}
+.note{border-inline-start:3px solid var(--accent);padding-inline-start:10px}
+.msg{color:var(--crit);font-size:14px}
+details summary{cursor:pointer;color:var(--accent);font-size:14px}
+ul.plain{margin:0;padding-inline-start:18px}
+ul.plain li{margin-bottom:6px}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header><h1>מנתח לוגים JB4</h1><div class="cur" id="curName"></div></header>
+<main id="main">
+
+<section class="view" id="v-lib">
+  <div class="panel">
+    <h2>הלוגים שלי</h2>
+    <p class="small">לוג שנטען נשמר בתוך האפליקציה במכשיר, כך שלא צריך לחפש את הקובץ שוב, גם בלי רשת.</p>
+    <div class="row">
+      <label class="btn">טעינת לוגים<input type="file" id="fileIn" multiple accept=".csv,.txt,.log,text/csv,text/plain"></label>
+      <span class="small" id="libCount"></span>
+    </div>
+    <p class="msg" id="libMsg" role="alert"></p>
+  </div>
+  <div class="panel" id="libList"></div>
+</section>
+
+<section class="view" id="v-an"></section>
+
+<section class="view" id="v-ch">
+  <div class="chips" id="rangeChips"></div>
+  <div id="readout" class="num"></div>
+  <div id="charts" style="display:flex;flex-direction:column;gap:10px"></div>
+  <p class="small">גוררים אצבע על גרף כדי לקרוא ערכים. הרקע הצבוע מסמן ריצות גז מלא.</p>
+</section>
+
+<section class="view" id="v-cmp"></section>
+
+<section class="view" id="v-set">
+  <div class="panel">
+    <h2>פירוש הלוג</h2>
+    <div class="field"><label for="setGear0">הילוך 0 בלוג הוא הילוך<small>ה־ECU מדווח 0 עבור ההילוך העליון (7, ובדגם הזה אולי 8)</small></label>
+      <input id="setGear0" type="number" inputmode="numeric" min="0" max="10" step="1"></div>
+    <div class="field"><label for="setIgnDiv">חלוקת תיקוני הצתה ב־<small>בדגם הזה הערכים בלוג מוגברים פי 2. לרכב אחר: 1</small></label>
+      <input id="setIgnDiv" type="number" inputmode="decimal" min="0.5" max="4" step="0.5"></div>
+    <div class="field"><label for="setIgnMode">עמודות ign_1…ign_6 מכילות<small>זיהוי אוטומטי משווה אותן ל־avg_ign</small></label>
+      <select id="setIgnMode"><option value="auto">זיהוי אוטומטי</option><option value="corr">תיקונים</option><option value="adv">קידום הצתה</option></select></div>
+    <div class="field"><label for="setWot">סף גז מלא (דוושה %)<small>ריצה = דוושה מעל הסף לשנייה לפחות</small></label>
+      <input id="setWot" type="number" inputmode="numeric" min="50" max="100" step="5"></div>
+  </div>
+  <div class="panel">
+    <h2>ההערות של ג'ורג' שהניתוח מתבסס עליהן</h2>
+    <ul class="plain small">
+      <li>הילוך 7 יוצא מה־ECU כהילוך 0. בדגם הזה ייתכן שיופיע 8.</li>
+      <li>בדגמים אחרים הילוך 8 בלוג מעיד על החלקת מצמד. בדגם הזה כנראה לא, כי אין תקלות.</li>
+      <li>תיקוני ההצתה מגיעים ישירות מה־ECU ואי אפשר לשנות אותם. בדגם הזה הם מוגברים פי 2: התאמה של 4 בלוג היא 2 באמת.</li>
+      <li>התאמות הצתה אינן סימן לנקישות. ה־ECU משתמש בהן לשליטה בתזמון לפי פרמטרים רבים של יעד המומנט.</li>
+      <li>בטמפרטורות קרירות הופיעה התאמת תזמון. בטמפרטורות מעט חמות יותר לא.</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h2>שימוש בלי רשת באייפון</h2>
+    <p class="small" id="offState"></p>
+    <p class="small">פותחים את כתובת האפליקציה ב־Safari, לוחצים על שיתוף ואז "הוסף למסך הבית". אחרי פתיחה אחת מהאייקון היא עובדת גם במצב טיסה.</p>
+  </div>
+</section>
+</main>
+
+<nav role="tablist" aria-label="מסכים">
+  <button role="tab" data-v="lib">לוגים</button>
+  <button role="tab" data-v="an">ניתוח</button>
+  <button role="tab" data-v="ch">גרפים</button>
+  <button role="tab" data-v="cmp">השוואה</button>
+  <button role="tab" data-v="set">הגדרות</button>
+</nav>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f = (v, d = 1) => (v == null || !isFinite(v)) ? '–' : v.toFixed(d);
+const N = s => `<span class="num">${s}</span>`;
+
+/* ---------- settings (saved on this device) ---------- */
+const S = { gear0: 7, ignDiv: 2, ignMode: 'auto', wot: 90 };
+try { Object.assign(S, JSON.parse(localStorage.getItem('jb4.settings') || '{}')); } catch (e) {}
+const saveSettings = () => { try { localStorage.setItem('jb4.settings', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- storage: logs are copied into IndexedDB; memory fallback ---------- */
+const store = {
+  db: null, mem: new Map(),
+  async init() {
+    try {
+      this.db = await new Promise((res, rej) => {
+        const r = indexedDB.open('jb4logs', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('logs', { keyPath: 'id' });
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    } catch (e) { this.db = null; }
+  },
+  tx(mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction('logs', mode), q = fn(t.objectStore('logs'));
+      t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error);
+    });
+  },
+  async all() { if (!this.db) return [...this.mem.values()]; try { return await this.tx('readonly', s => s.getAll()); } catch (e) { return [...this.mem.values()]; } },
+  async put(rec) { this.mem.set(rec.id, rec); if (this.db) try { await this.tx('readwrite', s => s.put(rec)); } catch (e) {} },
+  async del(id) { this.mem.delete(id); if (this.db) try { await this.tx('readwrite', s => s.delete(id)); } catch (e) {} }
+};
+
+/* ---------- parsing ---------- */
+function parseLog(text) {
+  const lines = text.split(/\r?\n/);
+  let h = -1;
+  for (let i = 0; i < Math.min(lines.length, 80); i++) {
+    const c = lines[i].split(',').map(s => s.trim().toLowerCase());
+    if (c[0] === 'timestamp' || (c.includes('rpm') && c.length > 4)) { h = i; break; }
+  }
+  if (h < 0) throw new Error('לא נמצאה שורת כותרת עם timestamp או rpm. הקובץ לא נראה כמו לוג JB4.');
+  const names = lines[h].split(',').map(s => s.trim().toLowerCase());
+  const rows = [];
+  for (let i = h + 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    const c = lines[i].split(',');
+    if (c.length < names.length / 2 || isNaN(parseFloat(c[0]))) continue;
+    rows.push(c);
+  }
+  if (rows.length < 5) throw new Error('בקובץ אין שורות נתונים.');
+  const n = rows.length, cols = {};
+  names.forEach((nm, j) => {
+    if (!nm) return;
+    const a = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const v = parseFloat(rows[i][j]); a[i] = isNaN(v) ? NaN : v; }
+    cols[nm] = a;
+  });
+  let t = cols.timestamp || cols.time, ok = !!t;
+  if (t) { let bad = 0; for (let i = 1; i < n; i++) if (!(t[i] >= t[i - 1])) bad++; ok = bad < n * 0.02 && t[n - 1] > t[0]; }
+  if (!ok) { t = new Float64Array(n); for (let i = 0; i < n; i++) t[i] = i * 0.1; }
+  return { n, cols, t, header: lines.slice(0, h).filter(l => l.replace(/,/g, '').trim()) };
+}
+
+/* ---------- analysis ---------- */
+function stats(arr, idx) {
+  let mn = Infinity, mx = -Infinity, sum = 0, k = 0;
+  for (const i of idx) { const v = arr[i]; if (isNaN(v)) continue; if (v < mn) mn = v; if (v > mx) mx = v; sum += v; k++; }
+  return k ? { min: mn, max: mx, avg: sum / k, k } : null;
+}
+const range = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
+
+function analyze(log) {
+  const { n, cols, t } = log, A = { log, t, n };
+  const gearOf = g => (g === 0 ? S.gear0 : g);
+  A.gear = cols.gear ? Float64Array.from(cols.gear, gearOf) : null;
+
+  // ignition: real per-cylinder adaptation, after dividing by the model's amplification
+  const ignNames = Object.keys(cols).filter(k => /^ign_?\d$/.test(k)).sort();
+  let mode = S.ignMode;
+  if (mode === 'auto') {
+    mode = 'corr';
+    if (cols.avg_ign && ignNames.length) {
+      let d = 0, m = 0, k = 0;
+      for (let i = 0; i < n; i++) { const a = cols.avg_ign[i], b = cols[ignNames[0]][i]; if (isNaN(a) || isNaN(b)) continue; d += Math.abs(a - b); m += Math.abs(a); k++; }
+      if (k && m / k > 3 && d / k < 3) mode = 'adv';
+    }
+  }
+  A.ignMode = mode; A.ignNames = ignNames;
+  A.corr = ignNames.map(() => new Float64Array(n)); A.corrMax = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let top = -Infinity;
+    if (mode === 'adv') for (const k of ignNames) { const v = cols[k][i]; if (v > top) top = v; }
+    let mx = 0;
+    ignNames.forEach((k, c) => {
+      const v = cols[k][i]; let r = 0;
+      if (!isNaN(v)) r = (mode === 'adv' ? Math.max(0, top - v) : Math.abs(v)) / S.ignDiv;
+      A.corr[c][i] = r; if (r > mx) mx = r;
+    });
+    A.corrMax[i] = mx;
+  }
+
+  // full-throttle runs
+  const ped = cols.pedal || cols.throttle, runs = [];
+  if (ped) {
+    let s = -1;
+    for (let i = 0; i <= n; i++) {
+      const on = i < n && ped[i] >= S.wot;
+      if (on && s < 0) s = i;
+      if (!on && s >= 0) { if (t[i - 1] - t[s] >= 1) runs.push({ i0: s, i1: i - 1 }); s = -1; }
+    }
+  }
+  const boost = cols.boost || cols.map, target = cols.target;
+  runs.forEach((r, k) => {
+    const idx = range(r.i0, r.i1), settled = idx.filter(i => t[i] - t[r.i0] >= 1);
+    r.n = k + 1; r.idx = idx; r.t0 = t[r.i0]; r.dur = t[r.i1] - t[r.i0];
+    r.rpm = cols.rpm && stats(cols.rpm, idx);
+    r.boost = boost && stats(boost, idx);
+    r.iat = cols.iat && stats(cols.iat, idx);
+    r.iat0 = cols.iat ? cols.iat[r.i0] : null; r.iat1 = cols.iat ? cols.iat[r.i1] : null;
+    r.corr = ignNames.length ? stats(A.corrMax, idx) : null;
+    r.afr = cols.afr && stats(cols.afr, settled.length ? settled : idx);
+    r.wgdc = cols.wgdc && stats(cols.wgdc, idx);
+    r.fpl = cols.fp_l && stats(cols.fp_l, idx);
+    r.fph = cols.fp_h && stats(cols.fp_h, idx);
+    if (boost && target && settled.length) { let d = 0; for (const i of settled) d += boost[i] - target[i]; r.dev = d / settled.length; }
+    if (A.gear) { r.gears = []; for (const i of idx) { const g = A.gear[i]; if (!isNaN(g) && r.gears[r.gears.length - 1] !== g) r.gears.push(g); } }
+  });
+  A.runs = runs;
+  A.wotIdx = runs.length ? runs.flatMap(r => r.idx) : range(0, n - 1);
+  A.findings = findings(A);
+  return A;
+}
+
+function iatBins(A) {
+  const iat = A.log.cols.iat; if (!iat || !A.ignNames.length) return [];
+  const st = stats(iat, A.wotIdx); if (!st) return [];
+  const w = (st.max - st.min) > 30 ? 10 : 5, bins = new Map();
+  for (const i of A.wotIdx) {
+    if (isNaN(iat[i])) continue;
+    const b = Math.floor(iat[i] / w) * w, o = bins.get(b) || { lo: b, hi: b + w, k: 0, hit: 0, sum: 0, max: 0 };
+    const c = A.corrMax[i]; o.k++; o.sum += c; if (c > 0.01) o.hit++; if (c > o.max) o.max = c;
+    bins.set(b, o);
+  }
+  return [...bins.values()].sort((a, b) => a.lo - b.lo);
+}
+
+function findings(A) {
+  const c = A.log.cols, F = [], W = A.wotIdx, scope = A.runs.length ? 'בגז מלא' : 'בכל הלוג';
+  const add = (lvl, title, text) => F.push({ lvl, title, text });
+  if (!A.runs.length) add('info', 'לא נמצאו ריצות גז מלא', `אין קטע של שנייה ומעלה עם דוושה מעל ${S.wot}%. הממצאים מחושבים על כל הלוג.`);
+
+  // ignition adaptation (George: amplified x2 on this model, not a knock indicator)
+  if (A.ignNames.length) {
+    const per = A.corr.map(a => stats(a, W)), mx = Math.max(...per.map(p => p ? p.max : 0));
+    const raw = mx * S.ignDiv, div = S.ignDiv !== 1 ? ` (בלוג מופיע ${f(raw)}, מחולק ב־${S.ignDiv})` : '';
+    if (mx < 0.05) add('good', 'אין התאמות הצתה', `לא נרשמה התאמת תזמון ${scope}.`);
+    else {
+      const avgs = per.map(p => p ? p.avg : 0), top = avgs.indexOf(Math.max(...avgs));
+      const rest = avgs.filter((_, i) => i !== top), restAvg = rest.length ? rest.reduce((a, b) => a + b, 0) / rest.length : 0;
+      const lone = per.length > 1 && per[top].max >= 3 && avgs[top] > 0.3 && avgs[top] > 3 * Math.max(restAvg, 0.05);
+      const cyl = per.map((p, i) => `צילינדר ${A.ignNames[i].replace(/\D/g, '')}: ${f(p ? p.max : 0)}`).join(' · ');
+      const base = `התאמה מקסימלית ${f(mx)}° אמיתית${div} ${scope}. ${cyl}. `;
+      if (lone) add('warn', 'התאמות מרוכזות בצילינדר אחד', base + `צילינדר ${A.ignNames[top].replace(/\D/g, '')} מתקן הרבה יותר מהאחרים. התאמה לבדה אינה נקישה, אבל דפוס של צילינדר בודד שווה בדיקה חוזרת בלוג נוסף.`);
+      else if (mx >= 5) add('warn', 'התאמת תזמון גדולה', base + 'התאמות אינן סימן לנקישות לפי ג\'ורג\', אבל ערך בגודל כזה שווה לוג נוסף והתייעצות.');
+      else add('info', 'התאמת תזמון של ה־ECU', base + 'לפי ג\'ורג\' זו שליטת תזמון רגילה של ה־ECU לפי יעד המומנט, ולא סימן לנקישות.');
+    }
+    // relation to intake temperature
+    const bins = iatBins(A);
+    if (bins.length >= 2 && mx >= 0.05) {
+      const half = Math.ceil(bins.length / 2), m = bs => { const k = bs.reduce((a, b) => a + b.k, 0); return k ? bs.reduce((a, b) => a + b.sum, 0) / k : 0; };
+      const cold = m(bins.slice(0, half)), hot = m(bins.slice(half));
+      const rng = `IAT ${f(bins[0].lo, 0)}–${f(bins[bins.length - 1].hi, 0)}`;
+      if (cold > hot * 1.5 + 0.02) add('info', 'ההתאמות מופיעות בטמפרטורה נמוכה', `${rng}: ממוצע ${f(cold, 2)}° בחצי הקר מול ${f(hot, 2)}° בחצי החם. תואם למה שג'ורג' ראה: בקור יש התאמה, בחום מעט גבוה יותר אין.`);
+      else if (hot > cold * 1.5 + 0.02) add('info', 'ההתאמות מופיעות בטמפרטורה גבוהה', `${rng}: ממוצע ${f(hot, 2)}° בחצי החם מול ${f(cold, 2)}° בחצי הקר. זה הפוך ממה שג'ורג' ראה בלוגים הקודמים.`);
+      else add('info', 'אין קשר ברור בין התאמות ל־IAT בלוג הזה', `${rng}: ממוצע ${f(cold, 2)}° בחצי הקר ו־${f(hot, 2)}° בחצי החם. מסך ההשוואה מראה את הקשר על פני כל הלוגים.`);
+    }
+  }
+
+  // gears
+  if (c.gear) {
+    const rawSet = [...new Set(Array.from(c.gear).filter(v => !isNaN(v)))].sort((a, b) => a - b);
+    if (rawSet.includes(0)) add('info', `הילוך 0 בלוג מוצג כהילוך ${S.gear0}`, 'ה־ECU מדווח 0 עבור ההילוך העליון. בעמידה 0 יכול להיות גם סרק.');
+    if (rawSet.includes(8)) add('info', 'בלוג מופיע הילוך 8', 'בדגמים אחרים זה סימן להחלקת מצמד. לפי ג\'ורג\' בדגם הזה כנראה לא, כי אין תקלות. בלוג אין מהירות רכב, כך שאי אפשר לאמת החלקה מהנתונים עצמם.');
+  }
+
+  // boost vs target
+  const devs = A.runs.filter(r => r.dev != null);
+  if (devs.length) {
+    const worst = devs.reduce((a, b) => Math.abs(b.dev) > Math.abs(a.dev) ? b : a);
+    if (worst.dev < -1.5) add('warn', 'בוסט מתחת ליעד', `בריצה ${worst.n} הבוסט נמוך מהיעד ב־${f(-worst.dev)} בממוצע (אחרי השנייה הראשונה).`);
+    else if (worst.dev > 2) add('warn', 'בוסט מעל היעד', `בריצה ${worst.n} הבוסט גבוה מהיעד ב־${f(worst.dev)} בממוצע.`);
+    else add('good', 'הבוסט עוקב אחרי היעד', `סטייה ממוצעת של עד ${f(Math.abs(worst.dev))} בריצות הגז המלא.`);
+  }
+  if (c.wgdc && A.runs.length) { const s = stats(c.wgdc, W); if (s && s.max >= 95) add('warn', 'WGDC בקצה הטווח', `הגיע ל־${f(s.max, 0)}%. הטורבו קרוב לגבול היכולת או שיש דליפת בוסט.`); }
+
+  // fuel pressure: relative drop against the rest of the log
+  for (const [k, nm] of [['fp_l', 'לחץ דלק נמוך'], ['fp_h', 'לחץ דלק גבוה']]) {
+    if (!c[k] || !A.runs.length) continue;
+    const w = stats(c[k], W), all = stats(c[k], range(0, A.n - 1));
+    if (w && all && all.avg > 0 && w.min < all.avg * 0.75) add('warn', `${nm} יורד בגז מלא`, `מינימום ${f(w.min)} מול ממוצע ${f(all.avg)} בכל הלוג.`);
+  }
+  if (c.afr && A.runs.length) {
+    const s = stats(c.afr, A.runs.flatMap(r => r.idx.filter(i => A.t[i] - r.t0 >= 1)));
+    if (s) { if (s.max > 13.5 && s.max < 25) add('warn', 'תערובת ענייה בגז מלא', `AFR הגיע ל־${f(s.max)}.`); else add('info', 'AFR בגז מלא', `בין ${f(s.min)} ל־${f(s.max)}.`); }
+  }
+  if (c.iat && A.runs.length) {
+    const r = A.runs.reduce((a, b) => (b.iat1 - b.iat0) > (a.iat1 - a.iat0) ? b : a);
+    add('info', 'טמפרטורת אוויר נכנס', `בריצה ${r.n} עלתה מ־${f(r.iat0, 0)} ל־${f(r.iat1, 0)}. ביחידות של הלוג.`);
+  }
+  return F;
+}
+
+/* ---------- demo log (simulated; shown only when the library is empty) ---------- */
+function demoLog() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const L = ['Firmware,Map,Note', '7/5,2,simulated demo data', 'timestamp,rpm,ecu_psi,target,boost,pedal,iat,wgdc,throttle,fp_h,ign_1,ign_2,ign_3,ign_4,avg_ign,trims,fp_l,afr,gear'];
+  let rpm = 1800, gear = 3, iat = 66, boost = 1;
+  for (let i = 0; i < 520; i++) {
+    const t = i * 0.1, wot = (t >= 8 && t < 20) || (t >= 36 && t < 45), pull2 = t >= 36;
+    if (wot) { rpm += 90 - gear * 12; if (rpm > 6300) { rpm = 4300; gear++; } iat += 0.035; }
+    else if (t >= 20 && t < 36) { gear = 0; rpm += (2100 - rpm) * 0.08; iat += 0.03; }
+    else if (t < 8) { gear = 3; rpm = 1800 + Math.sin(t) * 60; }
+    else { rpm += (2500 - rpm) * 0.1; }
+    if (t >= 35.5 && t < 36) { gear = 4; rpm = 3000; }
+    const target = wot ? 17.5 : 2, b = boost += ((wot ? target - 0.4 : 1) - boost) * 0.12;
+    const ign = [0, 0, 0, 0].map((_, c) => (wot && !pull2 && (c === 1 || c === 2) && rnd() < 0.16) ? (rnd() < 0.3 ? 4 : 2) : 0);
+    L.push([t.toFixed(1), rpm | 0, (b * 0.55).toFixed(1), target.toFixed(1), (b + (rnd() - 0.5) * 0.4).toFixed(1), wot ? 100 : 18, iat.toFixed(0),
+      wot ? (48 + (rpm - 3000) / 180).toFixed(0) : 0, wot ? 99 : 22, wot ? 2550 + (rnd() * 60 | 0) : 900, ...ign,
+      (wot ? 6 + (rpm - 3000) / 500 : 18).toFixed(1), (rnd() * 8 - 4).toFixed(0), (wot ? 68 : 72) + (rnd() * 3 | 0), (wot ? 11.9 + rnd() * 0.3 : 14.7).toFixed(1), gear].join(','));
+  }
+  return L.join('\n');
+}
+
+/* ---------- app state ---------- */
+let recs = [], cur = null, A = null, demo = false;
+const cache = new Map();
+const settingsKey = () => JSON.stringify(S);
+function getAnalysis(rec) {
+  const k = rec.id + settingsKey();
+  if (!cache.has(k)) cache.set(k, analyze(parseLog(rec.text)));
+  return cache.get(k);
+}
+async function loadAll() {
+  recs = (await store.all()).sort((a, b) => b.addedAt - a.addedAt);
+  demo = !recs.length;
+  if (demo) recs = [{ id: 'demo', name: 'לוג הדגמה (נתונים מדומים)', addedAt: Date.now(), size: 0, text: demoLog(), demo: true }];
+  let last = null; try { last = localStorage.getItem('jb4.last'); } catch (e) {}
+  openLog((recs.find(r => r.id === last) || recs[0]).id, false);
+}
+function openLog(id, go = true) {
+  const rec = recs.find(r => r.id === id); if (!rec) return;
+  try { A = getAnalysis(rec); cur = rec; } catch (e) { $('libMsg').textContent = `${rec.name}: ${e.message}`; return; }
+  try { localStorage.setItem('jb4.last', id); } catch (e) {}
+  view.i0 = 0; view.i1 = A.n - 1; view.cursor = null; view.run = 0;
+  renderAll(); if (go) show('an');
+}
+function renderAll() { $('curName').textContent = cur ? cur.name : ''; renderLib(); renderAnalysis(); renderCharts(); renderCompare(); }
+
+/* ---------- library ---------- */
+function renderLib() {
+  $('libCount').textContent = demo ? 'עדיין לא נטענו לוגים' : `${recs.length} לוגים שמורים${store.db ? '' : ' (זמנית, האחסון במכשיר לא זמין)'}`;
+  $('libList').innerHTML = recs.map(r => `<div class="lib-item${cur && r.id === cur.id ? ' cur' : ''}">
+    <button class="open" data-open="${esc(r.id)}"><span class="name">${esc(r.name)}</span>
+    <span class="small">${r.demo ? 'מוצג עד שתיטען לוג משלך' : `נוסף ${new Date(r.addedAt).toLocaleDateString('he-IL')} · ${N((r.size / 1024).toFixed(0) + ' KB')}`}</span></button>
+    ${r.demo ? '' : `<button class="btn ghost danger" data-del="${esc(r.id)}" aria-label="מחיקת ${esc(r.name)}">מחיקה</button>`}</div>`).join('');
+}
+$('libList').addEventListener('click', async e => {
+  const o = e.target.closest('[data-open]'), d = e.target.closest('[data-del]');
+  if (o) openLog(o.dataset.open);
+  if (d) {
+    if (d.dataset.sure) { await store.del(d.dataset.del); await loadAll(); }
+    else { d.dataset.sure = 1; d.textContent = 'למחוק?'; setTimeout(() => { if (d.isConnected) { delete d.dataset.sure; d.textContent = 'מחיקה'; } }, 3000); }
+  }
+});
+$('fileIn').addEventListener('change', async e => {
+  const msgs = []; let first = null;
+  for (const file of e.target.files) {
+    try {
+      const text = await file.text(); parseLog(text);
+      const rec = { id: `${file.name}|${file.size}|${file.lastModified}`, name: file.name, addedAt: Date.now(), size: file.size, text };
+      await store.put(rec); first = first || rec.id;
+    } catch (err) { msgs.push(`${file.name}: ${err.message}`); }
+  }
+  e.target.value = ''; $('libMsg').textContent = msgs.join(' ');
+  if (first) { try { localStorage.setItem('jb4.last', first); } catch (e2) {} await loadAll(); show('an'); }
+});
+
+/* ---------- analysis view ---------- */
+const CH = { good: '✓', warn: '!', crit: '✕', info: 'i' }, LBL = { good: 'תקין', warn: 'לבדוק', crit: 'חריג', info: 'מידע' };
+function renderAnalysis() {
+  const el = $('v-an'); if (!A) { el.innerHTML = ''; return; }
+  const c = A.log.cols, all = range(0, A.n - 1), W = A.wotIdx, st = (k, idx) => c[k] ? stats(c[k], idx) : null;
+  const tile = (v, l) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+  const boost = c.boost ? 'boost' : 'map', cm = A.ignNames.length ? stats(A.corrMax, W) : null;
+  const tiles = [
+    tile(f(A.t[A.n - 1] - A.t[0], 0) + 's', 'משך הלוג'), tile(A.runs.length, 'ריצות גז מלא'),
+    st('rpm', all) && tile(f(st('rpm', all).max, 0), 'RPM מקסימלי'),
+    st(boost, all) && tile(f(st(boost, all).max), 'בוסט שיא'),
+    cm && tile(f(cm.max) + '°', 'התאמת הצתה מרבית, אמיתית'),
+    st('iat', W) && tile(`${f(st('iat', W).min, 0)}–${f(st('iat', W).max, 0)}`, 'IAT בגז מלא'),
+    st('wgdc', W) && tile(f(st('wgdc', W).max, 0) + '%', 'WGDC מרבי'),
+    st('fp_l', W) && tile(f(st('fp_l', W).min, 0), 'לחץ דלק נמוך, מינימום'),
+  ].filter(Boolean).join('');
+  const bins = iatBins(A), bmax = Math.max(0.01, ...bins.map(b => b.sum / b.k));
+  el.innerHTML = `
+    ${cur.demo ? '<div class="panel note"><p>זה לוג הדגמה עם נתונים מדומים. במסך "לוגים" טוענים קובץ CSV אמיתי מה־JB4.</p></div>' : ''}
+    <div class="tiles">${tiles}</div>
+    <div class="panel"><h2>ממצאים</h2>${A.findings.map(x => `<div class="finding"><span class="chip ${x.lvl}" data-i="${CH[x.lvl]}">${LBL[x.lvl]}</span><div class="body"><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></div></div>`).join('')}</div>
+    ${A.runs.length ? `<div class="panel"><h2>ריצות גז מלא</h2><div class="scroll"><table><thead><tr><th>#</th><th class="num">התחלה</th><th class="num">משך</th><th>הילוכים</th><th class="num">RPM</th><th class="num">בוסט שיא</th><th class="num">מול יעד</th><th class="num">IAT</th><th class="num">התאמה °</th><th class="num">AFR</th><th></th></tr></thead><tbody>
+      ${A.runs.map(r => `<tr><td>${r.n}</td><td class="num">${f(r.t0)}s</td><td class="num">${f(r.dur)}s</td><td class="num">${r.gears ? r.gears.join('→') : '–'}</td>
+      <td class="num">${r.rpm ? f(r.rpm.min, 0) + '–' + f(r.rpm.max, 0) : '–'}</td><td class="num">${r.boost ? f(r.boost.max) : '–'}</td><td class="num">${r.dev != null ? (r.dev > 0 ? '+' : '') + f(r.dev) : '–'}</td>
+      <td class="num">${r.iat ? f(r.iat0, 0) + '→' + f(r.iat1, 0) : '–'}</td><td class="num">${r.corr ? f(r.corr.max) : '–'}</td><td class="num">${r.afr ? f(r.afr.min) + '–' + f(r.afr.max) : '–'}</td>
+      <td><button class="btn ghost" data-run="${r.n}">גרף</button></td></tr>`).join('')}</tbody></table></div>
+      <p class="small" style="margin-top:8px">התאמה = הערך האמיתי אחרי חלוקה ב־${S.ignDiv}. מול יעד = ממוצע בוסט פחות יעד אחרי השנייה הראשונה.</p></div>` : ''}
+    ${bins.length ? `<div class="panel"><h2>התאמות הצתה לפי טמפרטורת אוויר</h2><div class="scroll"><table><thead><tr><th class="num">IAT</th><th class="num">דגימות</th><th class="num">עם התאמה</th><th class="num">מרבית °</th><th>ממוצע °</th></tr></thead><tbody>
+      ${bins.map(b => `<tr><td class="num">${b.lo}–${b.hi}</td><td class="num">${b.k}</td><td class="num">${f(100 * b.hit / b.k, 0)}%</td><td class="num">${f(b.max)}</td><td>${N(f(b.sum / b.k, 2))}<span class="bar" style="width:${Math.round(70 * (b.sum / b.k) / bmax)}px"></span></td></tr>`).join('')}</tbody></table></div>
+      <p class="small" style="margin-top:8px">${A.runs.length ? 'דגימות גז מלא בלבד.' : 'כל דגימות הלוג.'} ערכים אמיתיים.</p></div>` : ''}
+    ${A.log.header.length ? `<div class="panel"><details><summary>שורות הכותרת של הלוג (גרסה, מפה, הגדרות)</summary><div class="scroll"><table><tbody>${A.log.header.map(l => `<tr>${l.split(',').map(x => `<td class="num">${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details></div>` : ''}
+    <p class="small">עמודות בלוג: ${N(esc(Object.keys(c).join(', ')))}</p>`;
+}
+$('v-an').addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (b) { setRange(+b.dataset.run); show('ch'); } });
+
+/* ---------- charts ---------- */
+const view = { i0: 0, i1: 0, cursor: null, run: 0 }, charts = [];
+const css = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+function chartSpecs() {
+  const c = A.log.cols, has = k => !!c[k], s = (name, data, color) => ({ name, data, color }), out = [];
+  const bs = []; if (has('boost')) bs.push(s('בוסט', c.boost, '--s1')); if (has('target')) bs.push(s('יעד', c.target, '--s2')); if (!has('boost') && has('map')) bs.push(s('MAP', c.map, '--s1'));
+  if (bs.length) out.push({ title: 'בוסט מול יעד', series: bs });
+  if (has('rpm')) out.push({ title: 'RPM', series: [s('RPM', c.rpm, '--s1')], d: 0 });
+  if (A.ignNames.length) out.push({ title: 'התאמות הצתה לפי צילינדר (° אמיתי)', zero: true, series: A.ignNames.slice(0, 6).map((k, i) => s('צ' + k.replace(/\D/g, ''), A.corr[i], '--s' + (i + 1))) });
+  if (has('avg_ign')) out.push({ title: 'קידום הצתה ממוצע (avg_ign)', series: [s('avg_ign', c.avg_ign, '--s1')] });
+  if (has('iat')) out.push({ title: 'IAT', series: [s('IAT', c.iat, '--s1')] });
+  const af = []; if (has('afr')) af.push(s('AFR', c.afr, '--s1')); if (has('afr2')) af.push(s('AFR 2', c.afr2, '--s2'));
+  if (af.length) out.push({ title: 'AFR', series: af });
+  if (has('wgdc')) out.push({ title: 'WGDC %', zero: true, series: [s('WGDC', c.wgdc, '--s1')], d: 0 });
+  if (has('fp_l')) out.push({ title: 'לחץ דלק נמוך (fp_l)', series: [s('fp_l', c.fp_l, '--s1')] });
+  if (has('fp_h')) out.push({ title: 'לחץ דלק גבוה (fp_h)', series: [s('fp_h', c.fp_h, '--s1')], d: 0 });
+  if (has('trims')) out.push({ title: 'Trims', series: [s('trims', c.trims, '--s1')] });
+  const pd = []; if (has('pedal')) pd.push(s('דוושה', c.pedal, '--s1')); if (has('throttle')) pd.push(s('מצערת', c.throttle, '--s2'));
+  if (pd.length) out.push({ title: 'דוושה ומצערת %', zero: true, series: pd, d: 0 });
+  if (A.gear) out.push({ title: `הילוך (0 מוצג כ־${S.gear0})`, step: true, zero: true, series: [s('הילוך', A.gear, '--s1')], d: 0 });
+  return out;
+}
+function renderCharts() {
+  if (!A) return;
+  $('rangeChips').innerHTML = `<button data-r="0" aria-pressed="${view.run === 0}">כל הלוג</button>` + A.runs.map(r => `<button data-r="${r.n}" aria-pressed="${view.run === r.n}">ריצה ${r.n}</button>`).join('');
+  charts.length = 0; const host = $('charts'); host.innerHTML = '';
+  for (const spec of chartSpecs()) {
+    const d = document.createElement('div'); d.className = 'chart';
+    d.innerHTML = `<h3>${esc(spec.title)}</h3><div class="legend"></div><canvas role="img" aria-label="${esc(spec.title)}"></canvas>`;
+    host.appendChild(d); const cv = d.querySelector('canvas'); charts.push({ spec, cv, lg: d.querySelector('.legend') });
+    const move = e => { view.cursor = idxAt(cv, e.clientX); redraw(); };
+    cv.addEventListener('pointerdown', move); cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons || e.pressure > 0) move(e); });
+  }
+  redraw();
+}
+const PAD = { l: 44, r: 8, t: 6, b: 18 };
+function idxAt(cv, clientX) {
+  const r = cv.getBoundingClientRect(), t0 = A.t[view.i0], t1 = A.t[view.i1];
+  const tt = t0 + Math.min(1, Math.max(0, (clientX - r.left - PAD.l) / (r.width - PAD.l - PAD.r))) * (t1 - t0);
+  let lo = view.i0, hi = view.i1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (A.t[m] < tt) lo = m; else hi = m; }
+  return (tt - A.t[lo] < A.t[hi] - tt) ? lo : hi;
+}
+function ticks(mn, mx, k) {
+  const span = mx - mn || 1, raw = span / k, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p, step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p, out = [];
+  for (let v = Math.ceil(mn / step) * step; v <= mx + step * 1e-6; v += step) out.push(Math.abs(v) < step * 1e-6 ? 0 : v);
+  return out;
+}
+let raf = 0;
+function redraw() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (!$('v-ch').classList.contains('on')) return; charts.forEach(draw); readout(); }); }
+function draw({ spec, cv, lg }) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const { i0, i1 } = view, t = A.t, t0 = t[i0], t1 = t[i1] > t0 ? t[i1] : t0 + 1;
+  let mn = Infinity, mx = -Infinity;
+  for (const s of spec.series) for (let i = i0; i <= i1; i++) { const v = s.data[i]; if (isNaN(v)) continue; if (v < mn) mn = v; if (v > mx) mx = v; }
+  if (!isFinite(mn)) { mn = 0; mx = 1; } if (spec.zero) mn = Math.min(0, mn); if (mx - mn < 1e-9) mx = mn + 1;
+  const pad = (mx - mn) * 0.08; mx += pad; if (!(spec.zero && mn === 0)) mn -= pad;
+  const pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b, X = v => PAD.l + (v - t0) / (t1 - t0) * pw, Y = v => PAD.t + (1 - (v - mn) / (mx - mn)) * ph;
+  g.fillStyle = css('--shade');
+  for (const r of A.runs) { if (r.i1 < i0 || r.i0 > i1) continue; const a = X(t[Math.max(r.i0, i0)]), b = X(t[Math.min(r.i1, i1)]); g.fillRect(a, PAD.t, Math.max(1, b - a), ph); }
+  g.font = '10px ui-monospace,Menlo,monospace'; g.lineWidth = 1; g.strokeStyle = css('--line'); g.fillStyle = css('--muted');
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (const v of ticks(mn, mx, 3)) { const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(PAD.l, y); g.lineTo(w - PAD.r, y); g.stroke(); g.fillText(Math.abs(v) >= 1000 ? v.toFixed(0) : +v.toFixed(2), PAD.l - 5, y); }
+  g.textBaseline = 'top'; const xt = ticks(t0, t1, Math.max(2, Math.floor(pw / 70)));
+  xt.forEach((v, k) => { const x = X(v); if (x < PAD.l || x > w - PAD.r) return; g.textAlign = x > w - PAD.r - 14 ? 'right' : (x < PAD.l + 14 ? 'left' : 'center'); g.fillText(+v.toFixed(1) + 's', x, h - PAD.b + 4); });
+  g.save(); g.beginPath(); g.rect(PAD.l, PAD.t - 2, pw, ph + 4); g.clip(); g.lineWidth = 2; g.lineJoin = 'round';
+  for (const s of spec.series) {
+    g.strokeStyle = css(s.color); g.beginPath(); let pen = false, py = 0;
+    for (let i = i0; i <= i1; i++) { const v = s.data[i]; if (isNaN(v)) { pen = false; continue; } const x = X(t[i]), y = Y(v); if (!pen) { g.moveTo(x, y); pen = true; } else { if (spec.step) g.lineTo(x, py); g.lineTo(x, y); } py = y; }
+    g.stroke();
+  }
+  g.restore();
+  const ci = view.cursor != null && view.cursor >= i0 && view.cursor <= i1 ? view.cursor : null;
+  if (ci != null) {
+    const x = X(t[ci]); g.strokeStyle = css('--muted'); g.lineWidth = 1; g.beginPath(); g.moveTo(x, PAD.t); g.lineTo(x, PAD.t + ph); g.stroke();
+    for (const s of spec.series) { const v = s.data[ci]; if (isNaN(v)) continue; g.beginPath(); g.arc(x, Y(v), 4.5, 0, 7); g.fillStyle = css(s.color); g.fill(); g.lineWidth = 2; g.strokeStyle = css('--panel'); g.stroke(); }
+  }
+  const d = spec.d != null ? spec.d : 1;
+  lg.innerHTML = spec.series.map(s => `<span><i style="background:var(${s.color})"></i>${esc(s.name)}${ci != null ? ' ' + N(f(s.data[ci], d)) : ''}</span>`).join('');
+}
+function readout() {
+  const i = view.cursor, c = A.log.cols;
+  if (i == null) { $('readout').innerHTML = '<span>גע בגרף לקריאת ערכים</span>'; return; }
+  const p = [`<b>${f(A.t[i])}s</b>`]; if (c.rpm) p.push(`<span>RPM</span> ${f(c.rpm[i], 0)}`); if (A.gear) p.push(`<span>הילוך</span> ${f(A.gear[i], 0)}`);
+  if (c.boost) p.push(`<span>בוסט</span> ${f(c.boost[i])}`); if (c.iat) p.push(`<span>IAT</span> ${f(c.iat[i], 0)}`); if (A.ignNames.length) p.push(`<span>התאמה</span> ${f(A.corrMax[i])}°`);
+  $('readout').innerHTML = p.map(x => `<div>${x}</div>`).join('');
+}
+function setRange(runN) {
+  const r = A.runs[runN - 1]; view.run = r ? runN : 0; view.cursor = null;
+  if (r) { const padT = 1.5; let a = r.i0, b = r.i1; while (a > 0 && A.t[r.i0] - A.t[a] < padT) a--; while (b < A.n - 1 && A.t[b] - A.t[r.i1] < padT) b++; view.i0 = a; view.i1 = b; }
+  else { view.i0 = 0; view.i1 = A.n - 1; }
+  $('rangeChips').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.r === view.run));
+  redraw();
+}
+$('rangeChips').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRange(+b.dataset.r); });
+addEventListener('resize', redraw);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { redraw(); drawScatter(); });
+new MutationObserver(() => { redraw(); drawScatter(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+/* ---------- compare all saved logs ---------- */
+let pts = [], ptSel = null;
+function renderCompare() {
+  const el = $('v-cmp'), rows = []; pts = []; ptSel = null;
+  for (const r of recs) {
+    let a; try { a = getAnalysis(r); } catch (e) { continue; }
+    const c = a.log.cols, W = a.wotIdx, iat = c.iat && stats(c.iat, W), cm = a.ignNames.length && stats(a.corrMax, W), b = (c.boost || c.map) && stats(c.boost || c.map, W);
+    const g8 = c.gear && Array.from(c.gear).includes(8);
+    rows.push(`<tr><td style="white-space:normal;min-width:120px;direction:ltr;text-align:right">${esc(r.name)}</td><td class="num">${a.runs.length}</td><td class="num">${iat ? f(iat.avg, 0) : '–'}</td><td class="num">${b ? f(b.max) : '–'}</td><td class="num">${cm ? f(cm.max) : '–'}</td><td class="num">${cm ? f(cm.avg, 2) : '–'}</td><td>${g8 ? 'כן' : 'לא'}</td></tr>`);
+    for (const run of a.runs) if (run.iat && run.corr) pts.push({ x: run.iat.avg, y: run.corr.max, label: `${r.name} · ריצה ${run.n}` });
+  }
+  el.innerHTML = `<div class="panel"><h2>כל הלוגים השמורים</h2><div class="scroll"><table><thead><tr><th>לוג</th><th class="num">ריצות</th><th class="num">IAT ממוצע</th><th class="num">בוסט שיא</th><th class="num">התאמה מרבית °</th><th class="num">התאמה ממוצעת °</th><th>הילוך 8</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <p class="small" style="margin-top:8px">ערכים בגז מלא. התאמות אחרי חלוקה ב־${S.ignDiv}.</p></div>
+    <div class="chart"><h3>התאמת הצתה מרבית מול IAT, נקודה לכל ריצה</h3><div class="legend" id="scLg"></div><canvas id="sc" style="height:200px" role="img" aria-label="התאמת הצתה מרבית מול IAT"></canvas></div>
+    <p class="small">כך בודקים את ההערה של ג'ורג' על פני כמה לוגים: אם ההתאמות תלויות בטמפרטורה, הנקודות הגבוהות יתרכזו בצד אחד של הציר. ${pts.length < 4 ? 'כרגע יש מעט ריצות. טען לוגים מימים קרים וחמים כדי לראות מגמה.' : ''}</p>`;
+  $('sc').addEventListener('pointerdown', e => {
+    const r = e.target.getBoundingClientRect(); let best = null, bd = 1e9;
+    for (const p of pts) { const d = Math.hypot(p.px - (e.clientX - r.left), p.py - (e.clientY - r.top)); if (d < bd) { bd = d; best = p; } }
+    ptSel = bd < 40 ? best : null; drawScatter();
+  });
+  drawScatter();
+}
+function drawScatter() {
+  const cv = $('sc'); if (!cv || !cv.clientWidth) return;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  const P = { l: 44, r: 12, t: 10, b: 30 }, xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y1 = Math.max(1, ...ys) * 1.15; if (!pts.length) { x0 = 0; x1 = 1; } if (x1 - x0 < 4) { x0 -= 2; x1 += 2; } const px = (x1 - x0) * .08; x0 -= px; x1 += px;
+  const X = v => P.l + (v - x0) / (x1 - x0) * (w - P.l - P.r), Y = v => P.t + (1 - v / y1) * (h - P.t - P.b);
+  g.font = '10px ui-monospace,Menlo,monospace'; g.strokeStyle = css('--line'); g.fillStyle = css('--muted'); g.lineWidth = 1;
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (const v of ticks(0, y1, 4)) { const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(P.l, y); g.lineTo(w - P.r, y); g.stroke(); g.fillText(+v.toFixed(1) + '°', P.l - 5, y); }
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (const v of ticks(x0, x1, 5)) g.fillText(+v.toFixed(0), X(v), h - P.b + 4);
+  g.fillText('IAT', P.l + (w - P.l - P.r) / 2, h - 12);
+  for (const p of pts) { p.px = X(p.x); p.py = Y(p.y); g.beginPath(); g.arc(p.px, p.py, p === ptSel ? 7 : 5, 0, 7); g.fillStyle = css('--s1'); g.fill(); g.lineWidth = 2; g.strokeStyle = css(p === ptSel ? '--ink' : '--panel'); g.stroke(); }
+  $('scLg').innerHTML = ptSel ? `<span>${esc(ptSel.label)}: IAT ${N(f(ptSel.x, 0))}, התאמה ${N(f(ptSel.y) + '°')}</span>` : (pts.length ? '<span>גע בנקודה לפרטים</span>' : '<span>אין ריצות גז מלא עם IAT ועמודות ign</span>');
+}
+
+/* ---------- settings + navigation ---------- */
+const bind = (id, key, num) => { const el = $(id); el.value = S[key]; el.addEventListener('change', () => { const v = num ? parseFloat(el.value) : el.value; if (num && !(v > 0 || (key === 'gear0' && v >= 0))) { el.value = S[key]; return; } S[key] = v; saveSettings(); if (cur) { A = getAnalysis(cur); view.i0 = 0; view.i1 = A.n - 1; view.run = 0; view.cursor = null; renderAll(); } }); };
+bind('setGear0', 'gear0', true); bind('setIgnDiv', 'ignDiv', true); bind('setIgnMode', 'ignMode', false); bind('setWot', 'wot', true);
+function show(v) {
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-selected', b.dataset.v === v));
+  $('main').scrollTop = 0; if (v === 'ch') redraw(); if (v === 'cmp') drawScatter();
+}
+document.querySelector('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
+
+/* ---------- offline support (works when the files are served from a normal https site) ---------- */
+function offState(ok) { $('offState').textContent = ok ? 'מוכן לעבודה בלי רשת במכשיר הזה.' : 'בכתובת הזו האפליקציה צריכה רשת כדי להיפתח. הלוגים שכבר נטענו נשמרים בכל מקרה.'; }
+offState(false);
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => offState(true)).catch(() => {});
+}
+
+store.init().then(loadAll).then(() => show(demo ? 'an' : 'an'));
+</script>
+</body>
+</html>
